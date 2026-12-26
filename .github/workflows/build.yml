@@ -1,0 +1,63 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Fetch app icon
+        run: |
+          mkdir -p ClwnbApp/Assets.xcassets/AppIcon.appiconset
+          curl -L --fail --retry 5 -o ClwnbApp/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png \
+            "https://awkjfkjkdigjqfztvwzk.supabase.co/storage/v1/object/public/site-assets/icons/appicon-1024.png"
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build
+        run: |
+          xcodebuild -project ClwnbApp.xcodeproj \
+            -scheme ClwnbApp \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            ONLY_ACTIVE_ARCH=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/ClwnbApp.app Payload/
+          zip -qr ClwnbApp-unsigned.ipa Payload
+          ls -lh ClwnbApp-unsigned.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClwnbApp-unsigned-ipa
+          path: ClwnbApp-unsigned.ipa
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          gh release create "$TAG" ClwnbApp-unsigned.ipa \
+            --title "陈LWの小站 $TAG" \
+            --notes "未签名 IPA，用 ESign、AltStore 等工具自签安装。iOS 26 及以上会自动使用系统原生液态玻璃标签栏。"
