@@ -1,37 +1,73 @@
 import UIKit
 import WebKit
 
-final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+enum AppWebMode {
+    case plain
+    case home
+    case ai
+}
+
+final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, UISearchResultsUpdating {
     private let startURLString: String
+    private let mode: AppWebMode
     private(set) var webView: WKWebView!
     private let loadingOverlay = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let loadingLabel = UILabel()
     private let errorLabel = UILabel()
+    private var searchController: UISearchController?
+    private var searchWork: DispatchWorkItem?
+    private var filterCats: [(key: String, label: String)] = []
+    private var filterLinks: [(key: String, label: String)] = []
+    private var filterMode = "cat"
+    private var filterKey = "all"
 
     private static let injectionJS = """
     (function () {
       if (document.getElementById('clw-app-shell-style')) { return; }
       var isLoginPage = location.search.indexOf('login=1') >= 0;
+      var p = location.pathname;
+      var isAI = p.indexOf('/ai.html') >= 0;
+      var appStyle = isLoginPage ? '' : (
+        '.login-top, .menu-btn, .scroll-brand, .ip-badge, .orbs, .app-promo, .drawer, .drawer-mask, .contact, footer { display: none !important; } ' +
+        '.wrap { padding: 10px 16px 20px !important; } ' +
+        '.hero { margin: 0 !important; } ' +
+        '.hero > .hero-top, .hero > .hero-about { display: none !important; } ' +
+        '.hero .now { display: flex !important; margin: 0 0 8px !important; padding: 0 0 10px !important; border-top: 0 !important; border-bottom: 1px solid var(--separator) !important; font-size: .75rem !important; color: var(--label-2) !important; } ' +
+        '.net-tip { margin: 0 0 12px !important; padding: 0 !important; background: transparent !important; border: 0 !important; font-size: .75rem !important; line-height: 1.45 !important; color: var(--label-3) !important; } ' +
+        '.card { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .18s ease, opacity .18s ease; } ' +
+        '.card:active { transform: scale(.985); opacity: .92; } ' +
+        '.card .more { display: none !important; } ' +
+        '.card-foot { justify-content: flex-end; } ' +
+        (isAI ? '.wrap > h1 { display: none !important; } ' : '')
+      );
       var style = document.createElement('style');
       style.id = 'clw-app-shell-style';
       style.textContent = '.drawer-profile, .acct-row, .drawer-admin { display: none !important; } ' +
-        '.orbs { display: none !important; } ' +
-        '.login-top { display: none !important; } ' +
         '.drawer { padding-bottom: 118px !important; } ' +
-        '.app-promo { display: none !important; } ' +
         '@media (max-width: 720px) { .hero-id { padding-right: 56px !important; } } ' +
         '@media (prefers-color-scheme: dark) { html, body { background: #000 !important; background-image: none !important; } } ' +
         '@media (prefers-color-scheme: light) { html, body { background: #fff !important; background-image: none !important; } }' +
+        appStyle +
         (isLoginPage ? '' : ' .auth-gate { display: none !important; } body.locked { overflow: auto !important; }');
       (document.head || document.documentElement).appendChild(style);
 
-      var p = location.pathname;
-      if (p.endsWith('/ai.html') || p.endsWith('/profile.html') || location.search.indexOf('inApp=1') >= 0) {
+      if (isAI || p.indexOf('/profile.html') >= 0 || location.search.indexOf('inApp=1') >= 0) {
         document.querySelectorAll('.topbar').forEach(function (el) { el.style.display = 'none'; });
       }
 
       if (!isLoginPage) {
+        document.addEventListener('click', function (e) {
+          if (e.defaultPrevented) return;
+          var t = e.target;
+          if (!t || !t.closest) return;
+          if (t.closest('a, button, input, textarea, select')) return;
+          var card = t.closest('.card');
+          if (!card) return;
+          var a = card.querySelector('a[href*="app.html"]');
+          if (a) a.click();
+        }, false);
+
         document.addEventListener('click', function (e) {
           var a = e.target && e.target.closest ? e.target.closest('a') : null;
           if (!a) return;
@@ -52,8 +88,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     })();
     """
 
-    init(urlString: String) {
+    init(urlString: String, mode: AppWebMode = .plain) {
         self.startURLString = urlString
+        self.mode = mode
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -66,6 +103,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.allowsInlineMediaPlayback = true
+        config.userContentController.addUserScript(
+            WKUserScript(source: "window.__CLWN_APP__ = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
         config.userContentController.addUserScript(
             WKUserScript(source: Self.injectionJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         )
@@ -95,10 +135,126 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
         setupLoadingOverlay()
         setupErrorLabel()
+        if mode == .home { setupHomeSearch() }
 
         if let url = URL(string: startURLString) {
             webView.load(URLRequest(url: url))
         }
+    }
+
+    private func setupHomeSearch() {
+        let sc = UISearchController(searchResultsController: nil)
+        sc.searchResultsUpdater = self
+        sc.obscuresBackgroundDuringPresentation = false
+        sc.searchBar.placeholder = "搜索 App、项目或用法"
+        sc.searchBar.autocapitalizationType = .none
+        sc.searchBar.autocorrectionType = .no
+        sc.searchBar.spellCheckingType = .no
+        sc.searchBar.searchTextField.clearButtonMode = .whileEditing
+        navigationItem.searchController = sc
+        navigationItem.hidesSearchBarWhenScrolling = false
+        definesPresentationContext = true
+        searchController = sc
+    }
+
+    func updateSearchResults(for searchController: UISearchController) {
+        let q = searchController.searchBar.text ?? ""
+        searchWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.applySearchToPage(q) }
+        searchWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (q.isEmpty ? 0.0 : 0.16), execute: work)
+    }
+
+    private func jsLiteral(_ value: String) -> String {
+        if let data = try? JSONSerialization.data(withJSONObject: [value]),
+           let text = String(data: data, encoding: .utf8) {
+            return String(text.dropFirst().dropLast())
+        }
+        return "\"\""
+    }
+
+    private func applySearchToPage(_ q: String) {
+        loadViewIfNeeded()
+        guard let webView = webView else { return }
+        let lit = jsLiteral(q)
+        let scroll = q.isEmpty ? "false" : "true"
+        let js = "try{var i=document.getElementById('searchInput');if(i)i.value=\(lit);if(typeof setSearch==='function')setSearch(\(lit));if(\(scroll))window.scrollTo(0,0);}catch(e){}"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    private func resetSearchAfterLoad() {
+        guard let sc = searchController else { return }
+        if let text = sc.searchBar.text, !text.isEmpty {
+            sc.searchBar.text = ""
+            applySearchToPage("")
+        }
+    }
+
+    private func loadFilterStateFromPage() {
+        let js = "JSON.stringify({cats:(typeof CATS!=='undefined'?CATS:[]),links:(typeof LTYPES!=='undefined'?LTYPES:[]),mode:(typeof filterMode!=='undefined'?filterMode:'cat'),key:(typeof activeKey!=='undefined'?activeKey:'all')})"
+        webView.evaluateJavaScript(js) { [weak self] result, _ in
+            guard let self = self,
+                  let text = result as? String,
+                  let data = text.data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            let cats = (obj["cats"] as? [[String: Any]] ?? []).compactMap { row -> (key: String, label: String)? in
+                guard let k = row["k"] as? String, let l = row["l"] as? String else { return nil }
+                return (key: k, label: l)
+            }
+            let links = (obj["links"] as? [[String: Any]] ?? []).compactMap { row -> (key: String, label: String)? in
+                guard let k = row["k"] as? String, let l = row["l"] as? String else { return nil }
+                return (key: k, label: l)
+            }
+            let mode = obj["mode"] as? String ?? "cat"
+            let key = obj["key"] as? String ?? "all"
+            DispatchQueue.main.async {
+                self.filterCats = cats
+                self.filterLinks = links
+                self.filterMode = mode
+                self.filterKey = key
+                self.updateFilterMenu()
+            }
+        }
+    }
+
+    private func updateFilterMenu() {
+        guard !filterCats.isEmpty else {
+            navigationItem.rightBarButtonItem = nil
+            return
+        }
+        let catActions = filterCats.map { item in
+            UIAction(title: item.label, state: (filterMode == "cat" && filterKey == item.key) ? .on : .off) { [weak self] _ in
+                self?.chooseFilter(mode: "cat", key: item.key)
+            }
+        }
+        var children: [UIMenuElement] = [
+            UIMenu(title: "按应用类型", options: .displayInline, children: catActions)
+        ]
+        if !filterLinks.isEmpty {
+            let linkActions = filterLinks.map { item in
+                UIAction(title: item.label, state: (filterMode == "link" && filterKey == item.key) ? .on : .off) { [weak self] _ in
+                    self?.chooseFilter(mode: "link", key: item.key)
+                }
+            }
+            children.append(UIMenu(title: "按跳转类型", options: .displayInline, children: linkActions))
+        }
+        let menu = UIMenu(title: "", children: children)
+        let active = !(filterMode == "cat" && filterKey == "all")
+        let image = UIImage(systemName: active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+        let item = UIBarButtonItem(image: image, menu: menu)
+        item.accessibilityLabel = "筛选分类"
+        navigationItem.rightBarButtonItem = item
+    }
+
+    private func chooseFilter(mode: String, key: String) {
+        filterMode = mode
+        filterKey = key
+        UISelectionFeedbackGenerator().selectionChanged()
+        let m = jsLiteral(mode)
+        let k = jsLiteral(key)
+        let js = "try{if(typeof setFilter==='function')setFilter(\(m),\(k));window.scrollTo(0,0);}catch(e){}"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+        updateFilterMenu()
     }
 
     private func setupLoadingOverlay() {
@@ -153,6 +309,9 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     func resetToRoot() {
         loadViewIfNeeded()
         guard let url = URL(string: startURLString) else { return }
+        if mode == .home, let sc = searchController, !(sc.searchBar.text ?? "").isEmpty {
+            sc.searchBar.text = ""
+        }
         errorLabel.isHidden = true
         loadingOverlay.isHidden = false
         loadingOverlay.alpha = 1
@@ -178,6 +337,10 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         hideLoading()
         webView.scrollView.refreshControl?.endRefreshing()
+        if mode == .home {
+            resetSearchAfterLoad()
+            loadFilterStateFromPage()
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
