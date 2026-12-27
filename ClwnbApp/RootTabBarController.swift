@@ -118,8 +118,12 @@ final class RootTabBarController: UITabBarController, UITabBarControllerDelegate
     func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
         if tabBarController.selectedViewController === viewController,
            let web = viewController as? WebViewController {
-            web.resetToRoot()
+            web.handleReselect()
         }
         return true
+    }
+
+    func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
+        UISelectionFeedbackGenerator().selectionChanged()
     }
 }
