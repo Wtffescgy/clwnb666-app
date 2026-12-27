@@ -86,11 +86,11 @@ struct FavoritesView: View {
         }
         loading = true
         errorText = nil
-        session.withFreshToken { [weak self] token in
-            guard let self = self, let token = token, !token.isEmpty else {
+        session.withFreshToken { token in
+            guard let token = token, !token.isEmpty else {
                 DispatchQueue.main.async {
-                    self?.loading = false
-                    self?.errorText = "登录状态已过期，请到「我的」重新登录"
+                    self.loading = false
+                    self.errorText = "登录状态已过期，请到「我的」重新登录"
                 }
                 return
             }
