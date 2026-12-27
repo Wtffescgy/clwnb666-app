@@ -10,8 +10,8 @@ permissions:
 
 jobs:
   build:
-    # macOS arm64 runners can queue for a long time; the Intel runner is usually faster.
-    runs-on: macos-15
+    # arm64 macOS runners can wait a long time; the Intel image has the same Xcode 26.3 and starts faster.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
