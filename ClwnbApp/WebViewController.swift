@@ -28,19 +28,24 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
       var isLoginPage = location.search.indexOf('login=1') >= 0;
       var p = location.pathname;
       var isAI = p.indexOf('/ai.html') >= 0;
-      var appStyle = isLoginPage ? '' : (
+      var isHome = p === '' || p === '/' || p.indexOf('/index.html') >= 0;
+      var isDetail = p.indexOf('/app.html') >= 0;
+      var appStyle = (isHome || isAI) && !isLoginPage ? (
         '.login-top, .menu-btn, .scroll-brand, .ip-badge, .orbs, .app-promo, .drawer, .drawer-mask, .contact, footer { display: none !important; } ' +
         '.wrap { padding: 10px 16px 20px !important; } ' +
         '.hero { margin: 0 !important; } ' +
         '.hero > .hero-top, .hero > .hero-about { display: none !important; } ' +
         '.hero .now { display: flex !important; margin: 0 0 8px !important; padding: 0 0 10px !important; border-top: 0 !important; border-bottom: 1px solid var(--separator) !important; font-size: .75rem !important; color: var(--label-2) !important; } ' +
         '.net-tip { margin: 0 0 12px !important; padding: 0 !important; background: transparent !important; border: 0 !important; font-size: .75rem !important; line-height: 1.45 !important; color: var(--label-3) !important; } ' +
-        '.card { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .18s ease, opacity .18s ease; } ' +
+        '.card { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .18s ease, opacity .18s ease; border-radius: 18px; } ' +
         '.card:active { transform: scale(.985); opacity: .92; } ' +
         '.card .more { display: none !important; } ' +
+        '.card .use { background: transparent !important; border-left: 0 !important; padding: 0 !important; margin-top: -2px !important; color: var(--label-2) !important; font-size: .8125rem !important; line-height: 1.55 !important; } ' +
+        '.card .use b { color: var(--accent-text) !important; margin-right: 4px !important; font-weight: 600 !important; } ' +
+        '.card .use code, .card .desc code { background: var(--fill-2) !important; } ' +
         '.card-foot { justify-content: flex-end; } ' +
         (isAI ? '.wrap > h1 { display: none !important; } ' : '')
-      );
+      ) : '';
       var style = document.createElement('style');
       style.id = 'clw-app-shell-style';
       style.textContent = '.drawer-profile, .acct-row, .drawer-admin { display: none !important; } ' +
@@ -52,12 +57,12 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         (isLoginPage ? '' : ' .auth-gate { display: none !important; } body.locked { overflow: auto !important; }');
       (document.head || document.documentElement).appendChild(style);
 
-      if (isAI || p.indexOf('/profile.html') >= 0 || location.search.indexOf('inApp=1') >= 0) {
+      if (isAI || isDetail || p.indexOf('/profile.html') >= 0 || location.search.indexOf('inApp=1') >= 0) {
         document.querySelectorAll('.topbar').forEach(function (el) { el.style.display = 'none'; });
       }
 
       if (!isLoginPage) {
-        document.addEventListener('click', function (e) {
+        if (isHome) document.addEventListener('click', function (e) {
           if (e.defaultPrevented) return;
           var t = e.target;
           if (!t || !t.closest) return;
@@ -182,11 +187,45 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
-    private func resetSearchAfterLoad() {
+    private func syncSearchAfterLoad() {
         guard let sc = searchController else { return }
         if let text = sc.searchBar.text, !text.isEmpty {
-            sc.searchBar.text = ""
-            applySearchToPage("")
+            applySearchToPage(text)
+        }
+    }
+
+    private var isHomeRoot: Bool {
+        guard let path = webView.url?.path else { return true }
+        return path.isEmpty || path == "/" || path.hasSuffix("/index.html")
+    }
+
+    private func makeBackItem() -> UIBarButtonItem {
+        let item = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: self, action: #selector(goBackNative))
+        item.accessibilityLabel = "返回"
+        return item
+    }
+
+    @objc private func goBackNative() {
+        webView.goBack()
+    }
+
+    private func updateHomeNavigation() {
+        guard mode == .home else { return }
+        if isHomeRoot {
+            navigationItem.title = "首页"
+            navigationItem.largeTitleDisplayMode = .always
+            if let sc = searchController, navigationItem.searchController == nil {
+                navigationItem.searchController = sc
+                navigationItem.hidesSearchBarWhenScrolling = false
+                definesPresentationContext = true
+            }
+            navigationItem.leftBarButtonItem = nil
+        } else {
+            navigationItem.title = "详情"
+            navigationItem.largeTitleDisplayMode = .never
+            navigationItem.searchController = nil
+            navigationItem.rightBarButtonItem = nil
+            navigationItem.leftBarButtonItem = makeBackItem()
         }
     }
 
@@ -338,8 +377,11 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         hideLoading()
         webView.scrollView.refreshControl?.endRefreshing()
         if mode == .home {
-            resetSearchAfterLoad()
-            loadFilterStateFromPage()
+            updateHomeNavigation()
+            if isHomeRoot {
+                syncSearchAfterLoad()
+                loadFilterStateFromPage()
+            }
         }
     }
 
