@@ -56,7 +56,7 @@ struct MeView: View {
                     Link(destination: URL(string: "mailto:s3445861246@163.com")!) {
                         Label("联系我们", systemImage: "envelope")
                     }
-                    Link(destination: URL(string: "https://github.com/Wtffescgy/clwnb666-app/releases/latest")!) {
+                    Link(destination: URL(string: "https://clwnb666.xyz/download.html")!) {
                         Label("检查更新", systemImage: "arrow.down.circle")
                     }
                 }

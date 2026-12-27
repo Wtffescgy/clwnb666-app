@@ -4,37 +4,26 @@ import WebKit
 
 extension Notification.Name {
     static let appLogoutRequested = Notification.Name("appLogoutRequested")
+    static let appGoToLoginRequested = Notification.Name("appGoToLoginRequested")
+    static let appReselectTab = Notification.Name("appReselectTab")
+    static let favoritesChanged = Notification.Name("favoritesChanged")
 }
 
 final class RootTabBarController: UITabBarController, UITabBarControllerDelegate {
-    private var homeVC: WebViewController?
-    private var aiVC: WebViewController?
-    private var sessionTimer: Timer?
-    private var lastSignedIn = false
-    private var sessionInitialized = false
-
     override func viewDidLoad() {
         super.viewDidLoad()
         delegate = self
         view.backgroundColor = .systemBackground
 
-        let home = WebViewController(urlString: "https://clwnb666.xyz/", mode: .home)
-        home.title = "首页"
-        home.navigationItem.largeTitleDisplayMode = .always
-        let homeNav = UINavigationController(rootViewController: home)
-        homeNav.navigationBar.prefersLargeTitles = true
-        homeNav.tabBarItem = UITabBarItem(
+        let home = UIHostingController(rootView: HomeView())
+        home.tabBarItem = UITabBarItem(
             title: "首页",
             image: UIImage(systemName: "house.fill"),
             selectedImage: UIImage(systemName: "house.fill")
         )
 
-        let ai = WebViewController(urlString: "https://clwnb666.xyz/ai.html", mode: .ai)
-        ai.title = "AI 榜"
-        ai.navigationItem.largeTitleDisplayMode = .always
-        let aiNav = UINavigationController(rootViewController: ai)
-        aiNav.navigationBar.prefersLargeTitles = true
-        aiNav.tabBarItem = UITabBarItem(
+        let ai = UIHostingController(rootView: AIBoardView())
+        ai.tabBarItem = UITabBarItem(
             title: "AI 榜",
             image: UIImage(systemName: "sparkles"),
             selectedImage: UIImage(systemName: "sparkles")
@@ -47,9 +36,7 @@ final class RootTabBarController: UITabBarController, UITabBarControllerDelegate
             selectedImage: UIImage(systemName: "person.crop.circle.fill")
         )
 
-        setViewControllers([homeNav, aiNav, me], animated: false)
-        homeVC = home
-        aiVC = ai
+        setViewControllers([home, ai, me], animated: false)
 
         NotificationCenter.default.addObserver(
             self,
@@ -57,78 +44,46 @@ final class RootTabBarController: UITabBarController, UITabBarControllerDelegate
             name: .appLogoutRequested,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(onGoToLoginRequested),
+            name: .appGoToLoginRequested,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(onForeground),
+            name: UIApplication.willEnterForegroundNotification,
+            object: nil
+        )
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        startSessionPolling()
+        AppSession.shared.refreshIfNeeded { _ in }
     }
 
-    private func startSessionPolling() {
-        guard sessionTimer == nil else { return }
-        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.pollSession()
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        sessionTimer = timer
-        pollSession()
+    @objc private func onForeground() {
+        AppSession.shared.refreshIfNeeded { _ in }
     }
 
-    private func pollSession() {
-        guard let webView = homeVC?.webView else { return }
-        webView.evaluateJavaScript("localStorage.getItem('clw_auth_v1')") { [weak self] result, _ in
-            guard let self = self else { return }
-            let raw = result as? String
-            DispatchQueue.main.async {
-                AppSession.shared.update(raw: raw)
-                let signed = AppSession.shared.signedIn
-                if !self.sessionInitialized {
-                    self.sessionInitialized = true
-                    self.lastSignedIn = signed
-                    return
-                }
-                if signed != self.lastSignedIn {
-                    self.lastSignedIn = signed
-                    self.resetWebTabs()
-                }
-            }
-        }
-    }
-
-    private func resetWebTabs() {
-        homeVC?.resetToRoot()
-        aiVC?.resetToRoot()
-    }
-
-    private func removeSessionStorage(completion: @escaping () -> Void) {
-        let js = "localStorage.removeItem('clw_auth_v1');"
-        let group = DispatchGroup()
-        for controller in [homeVC, aiVC].compactMap({ $0 }) {
-            controller.loadViewIfNeeded()
-            group.enter()
-            controller.webView.evaluateJavaScript(js) { _, _ in
-                group.leave()
-            }
-        }
-        group.notify(queue: .main) {
-            completion()
-        }
+    @objc private func onGoToLoginRequested() {
+        selectedIndex = 2
     }
 
     @objc private func onLogoutRequested() {
-        removeSessionStorage { [weak self] in
-            AppSession.shared.clear()
-            AppProfile.shared.reset()
-            self?.lastSignedIn = false
-            self?.resetWebTabs()
-        }
+        AppSession.shared.clear()
+        AppProfile.shared.reset()
+        WKWebsiteDataStore.default().removeData(
+            ofTypes: [WKWebsiteDataTypeLocalStorage],
+            modifiedSince: .distantPast
+        ) {}
     }
 
     func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
-        if tabBarController.selectedViewController === viewController,
-           let nav = viewController as? UINavigationController,
-           let web = nav.viewControllers.first as? WebViewController {
-            web.handleReselect()
+        if tabBarController.selectedViewController === viewController {
+            NotificationCenter.default.post(name: .appReselectTab, object: tabBarController.selectedIndex)
+            UISelectionFeedbackGenerator().selectionChanged()
         }
         return true
     }

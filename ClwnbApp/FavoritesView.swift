@@ -36,7 +36,7 @@ struct FavoritesView: View {
                 .padding(.vertical, 8)
             } else {
                 ForEach(items) { item in
-                    NavigationLink(destination: WebPageScreen(url: "https://clwnb666.xyz/app.html?id=\(item.id)&inApp=1").navigationTitle(item.name)) {
+                    NavigationLink(destination: AppDetailView(appId: item.id, initialName: item.name, initialIcon: item.icon)) {
                         HStack(spacing: 12) {
                             iconView(item.icon)
                             VStack(alignment: .leading, spacing: 3) {
@@ -58,6 +58,7 @@ struct FavoritesView: View {
         .navigationTitle("我的收藏")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { load() }
+        .onReceive(NotificationCenter.default.publisher(for: .favoritesChanged)) { _ in load() }
     }
 
     @ViewBuilder private func iconView(_ src: String?) -> some View {
@@ -78,16 +79,29 @@ struct FavoritesView: View {
     }
 
     private func load() {
-        guard session.signedIn, !session.userId.isEmpty, !session.accessToken.isEmpty else {
+        guard session.signedIn, !session.userId.isEmpty else {
             loading = false
             errorText = "登录后才能查看收藏"
             return
         }
         loading = true
         errorText = nil
+        session.withFreshToken { [weak self] token in
+            guard let self = self, let token = token, !token.isEmpty else {
+                DispatchQueue.main.async {
+                    self?.loading = false
+                    self?.errorText = "登录状态已过期，请到「我的」重新登录"
+                }
+                return
+            }
+            self.fetchFavorites(token: token)
+        }
+    }
+
+    private func fetchFavorites(token: String) {
         let request = SupabaseConfig.request(
             "/rest/v1/favorites?user_id=eq.\(session.userId)&select=app_id,created_at&order=created_at.desc",
-            token: session.accessToken
+            token: token
         )
         URLSession.shared.dataTask(with: request) { data, response, error in
             if let error = error {
@@ -122,7 +136,7 @@ struct FavoritesView: View {
             let list = ids.map(String.init).joined(separator: ",")
             let appsRequest = SupabaseConfig.request(
                 "/rest/v1/apps?id=in.(\(list))&select=id,n,d,i",
-                token: session.accessToken
+                token: token
             )
             URLSession.shared.dataTask(with: appsRequest) { data, response, error in
                 guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
@@ -140,7 +154,7 @@ struct FavoritesView: View {
                     guard let rawId = row["id"] as? Int ?? Int(row["id"] as? String ?? "") else { continue }
                     let name = row["n"] as? String ?? "未命名"
                     let rawDesc = row["d"] as? String ?? ""
-                    let desc = rawDesc.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+                    let desc = plainText(rawDesc)
                     map[rawId] = FavoriteItem(id: rawId, name: name, desc: desc, icon: row["i"] as? String)
                 }
                 let ordered = ids.compactMap { map[$0] }
