@@ -8,6 +8,7 @@ final class AppSession: ObservableObject {
     @Published private(set) var email = ""
     @Published private(set) var role = ""
     @Published private(set) var accessToken = ""
+    @Published private(set) var userId = ""
 
     private var lastRaw: String?
 
@@ -33,6 +34,7 @@ final class AppSession: ObservableObject {
         accessToken = token
         email = obj["email"] as? String ?? ""
         role = obj["role"] as? String ?? ""
+        userId = Self.jwtSubject(token) ?? ""
         signedIn = true
     }
 
@@ -46,5 +48,19 @@ final class AppSession: ObservableObject {
         email = ""
         role = ""
         accessToken = ""
+        userId = ""
+    }
+
+    private static func jwtSubject(_ token: String) -> String? {
+        let parts = token.split(separator: ".")
+        guard parts.count > 1 else { return nil }
+        var payload = String(parts[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while payload.count % 4 != 0 { payload += "=" }
+        guard let data = Data(base64Encoded: payload),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return obj["sub"] as? String
     }
 }

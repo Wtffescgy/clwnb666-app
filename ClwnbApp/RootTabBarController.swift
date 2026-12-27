@@ -110,6 +110,7 @@ final class RootTabBarController: UITabBarController, UITabBarControllerDelegate
     @objc private func onLogoutRequested() {
         removeSessionStorage { [weak self] in
             AppSession.shared.clear()
+            AppProfile.shared.reset()
             self?.lastSignedIn = false
             self?.resetWebTabs()
         }

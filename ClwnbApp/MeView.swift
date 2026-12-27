@@ -3,14 +3,11 @@ import WebKit
 
 struct MeView: View {
     @StateObject private var session = AppSession.shared
+    @StateObject private var profile = AppProfile.shared
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var showLogin = false
     @State private var alertItem: MeAlert?
-    @State private var nickname = ""
-    @State private var avatarURL: URL?
-
-    private static let anonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF3a2pma2prZGlnanFmenR2d3prIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc3NzI3MzksImV4cCI6MjExMzM0ODczOX0.qD19ujrZ2GM-YlUq7JXZTkzYZNSvQhmFUxjzN-GOevE"
 
     var body: some View {
         NavigationView {
@@ -20,9 +17,12 @@ struct MeView: View {
                 }
 
                 if session.signedIn {
-                    Section("我的") {
-                        NavigationLink(destination: WebPageScreen(url: "https://clwnb666.xyz/profile.html").navigationTitle("个人主页")) {
-                            Label("个人主页与收藏", systemImage: "person.text.rectangle")
+                    Section {
+                        NavigationLink(destination: EditProfileView()) {
+                            Label("修改资料", systemImage: "pencil")
+                        }
+                        NavigationLink(destination: FavoritesView()) {
+                            Label("我的收藏", systemImage: "star")
                         }
                         if session.role == "admin" {
                             NavigationLink(destination: WebPageScreen(url: "https://clwnb666.xyz/admin.html").navigationTitle("管理员后台")) {
@@ -107,20 +107,19 @@ struct MeView: View {
             }
         }
         .navigationViewStyle(.stack)
-        .onAppear { loadProfile() }
+        .onAppear { profile.load() }
         .onChange(of: session.signedIn) { signed in
             if signed {
                 showLogin = false
-                loadProfile()
+                profile.load(force: true)
             } else {
-                nickname = ""
-                avatarURL = nil
+                profile.reset()
             }
         }
     }
 
     private var displayName: String {
-        if !nickname.isEmpty { return nickname }
+        if !profile.nickname.isEmpty { return profile.nickname }
         if let name = session.email.split(separator: "@").first, !name.isEmpty {
             return String(name)
         }
@@ -170,7 +169,7 @@ struct MeView: View {
     }
 
     @ViewBuilder private var avatar: some View {
-        if let url = avatarURL {
+        if let url = profile.avatarURL {
             AsyncImage(url: url) { image in
                 image.resizable().scaledToFill()
             } placeholder: {
@@ -190,40 +189,6 @@ struct MeView: View {
             .frame(width: 56, height: 56)
             .background(Color.accentColor.opacity(0.15))
             .clipShape(Circle())
-    }
-
-    private func loadProfile() {
-        guard session.signedIn, !session.accessToken.isEmpty else { return }
-        let token = session.accessToken
-        guard let userURL = URL(string: "https://awkjfkjkdigjqfztvwzk.supabase.co/auth/v1/user") else { return }
-        var userRequest = URLRequest(url: userURL)
-        userRequest.setValue(Self.anonKey, forHTTPHeaderField: "apikey")
-        userRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        URLSession.shared.dataTask(with: userRequest) { data, _, _ in
-            guard let data = data,
-                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let uid = obj["id"] as? String
-            else { return }
-            guard let profileURL = URL(string: "https://awkjfkjkdigjqfztvwzk.supabase.co/rest/v1/profiles?id=eq.\(uid)&select=nickname,avatar_url") else { return }
-            var profileRequest = URLRequest(url: profileURL)
-            profileRequest.setValue(Self.anonKey, forHTTPHeaderField: "apikey")
-            profileRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            URLSession.shared.dataTask(with: profileRequest) { data, _, _ in
-                guard let data = data,
-                      let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
-                      let row = rows.first
-                else { return }
-                let nick = row["nickname"] as? String ?? ""
-                var avatar: URL?
-                if let raw = row["avatar_url"] as? String, !raw.isEmpty {
-                    avatar = URL(string: raw.hasPrefix("http") ? raw : "https://clwnb666.xyz/" + raw)
-                }
-                DispatchQueue.main.async {
-                    self.nickname = nick
-                    self.avatarURL = avatar
-                }
-            }.resume()
-        }.resume()
     }
 
     private func clearCache() {

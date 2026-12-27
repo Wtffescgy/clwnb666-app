@@ -16,12 +16,13 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
       style.id = 'clw-app-shell-style';
       style.textContent = '.drawer-profile, .acct-row, .drawer-admin { display: none !important; } ' +
         '.orbs { display: none !important; } ' +
+        '.drawer { padding-bottom: 118px !important; } ' +
         '@media (prefers-color-scheme: dark) { html, body { background: #000 !important; background-image: none !important; } } ' +
         '@media (prefers-color-scheme: light) { html, body { background: #fff !important; background-image: none !important; } }';
       (document.head || document.documentElement).appendChild(style);
 
       var p = location.pathname;
-      if (p.endsWith('/ai.html') || p.endsWith('/profile.html')) {
+      if (p.endsWith('/ai.html') || p.endsWith('/profile.html') || location.search.indexOf('inApp=1') >= 0) {
         document.querySelectorAll('.topbar').forEach(function (el) { el.style.display = 'none'; });
       }
     })();
