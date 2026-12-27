@@ -135,6 +135,16 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         webView.load(URLRequest(url: url))
     }
 
+    func handleReselect() {
+        loadViewIfNeeded()
+        if webView.canGoBack {
+            resetToRoot()
+            return
+        }
+        let js = "(function(){var r=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;window.scrollTo({top:0,left:0,behavior:r?'auto':'smooth'});})();"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         errorLabel.isHidden = true
     }
