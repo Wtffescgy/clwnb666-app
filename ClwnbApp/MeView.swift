@@ -151,7 +151,7 @@ struct MeView: View {
                         .font(.system(size: 50))
                         .foregroundColor(.secondary)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("未登录").font(.headline)
+                        Text("陈LWの小站").font(.headline)
                         Text("登录后可以同步收藏和个人资料").font(.footnote).foregroundColor(.secondary)
                     }
                 }
@@ -195,7 +195,7 @@ struct MeView: View {
         let types: Set<String> = [WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeDiskCache]
         WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast) {
             DispatchQueue.main.async {
-                self.alertItem = .cacheDone
+                alertItem = .cacheDone
             }
         }
     }
