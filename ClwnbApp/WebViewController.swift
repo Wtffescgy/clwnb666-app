@@ -12,19 +12,42 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private static let injectionJS = """
     (function () {
       if (document.getElementById('clw-app-shell-style')) { return; }
+      var isLoginPage = location.search.indexOf('login=1') >= 0;
       var style = document.createElement('style');
       style.id = 'clw-app-shell-style';
       style.textContent = '.drawer-profile, .acct-row, .drawer-admin { display: none !important; } ' +
         '.orbs { display: none !important; } ' +
+        '.login-top { display: none !important; } ' +
         '.drawer { padding-bottom: 118px !important; } ' +
         '.app-promo { display: none !important; } ' +
+        '@media (max-width: 720px) { .hero-id { padding-right: 56px !important; } } ' +
         '@media (prefers-color-scheme: dark) { html, body { background: #000 !important; background-image: none !important; } } ' +
-        '@media (prefers-color-scheme: light) { html, body { background: #fff !important; background-image: none !important; } }';
+        '@media (prefers-color-scheme: light) { html, body { background: #fff !important; background-image: none !important; } }' +
+        (isLoginPage ? '' : ' .auth-gate { display: none !important; } body.locked { overflow: auto !important; }');
       (document.head || document.documentElement).appendChild(style);
 
       var p = location.pathname;
       if (p.endsWith('/ai.html') || p.endsWith('/profile.html') || location.search.indexOf('inApp=1') >= 0) {
         document.querySelectorAll('.topbar').forEach(function (el) { el.style.display = 'none'; });
+      }
+
+      if (!isLoginPage) {
+        document.addEventListener('click', function (e) {
+          var a = e.target && e.target.closest ? e.target.closest('a') : null;
+          if (!a) return;
+          var href = a.getAttribute('href') || '';
+          if (href.indexOf('app.html') < 0) return;
+          var signed = false;
+          try {
+            var raw = localStorage.getItem('clw_auth_v1');
+            var s = raw ? JSON.parse(raw) : null;
+            signed = !!(s && s.access_token && (!s.keep_until || s.keep_until > Date.now()));
+          } catch (err) {}
+          if (signed) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          try { window.webkit.messageHandlers.clw.postMessage({ type: 'needLogin' }); } catch (err) {}
+        }, true);
       }
     })();
     """
@@ -46,6 +69,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         config.userContentController.addUserScript(
             WKUserScript(source: Self.injectionJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
         )
+        config.userContentController.add(WeakScriptMessageHandler(self), name: "clw")
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
@@ -185,6 +209,28 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         webView.reload()
     }
 
+    private func authStored(_ webView: WKWebView, completion: @escaping (Bool) -> Void) {
+        let js = "(function(){try{var s=JSON.parse(localStorage.getItem('clw_auth_v1')||'null');return !!(s&&s.access_token&&(!s.keep_until||s.keep_until>Date.now()));}catch(e){return false;}})()"
+        webView.evaluateJavaScript(js) { result, _ in
+            let ok = (result as? Bool) ?? ((result as? NSNumber)?.boolValue ?? false)
+            completion(ok)
+        }
+    }
+
+    private func presentLoginPrompt() {
+        guard presentedViewController == nil else { return }
+        let alert = UIAlertController(
+            title: "需要登录",
+            message: "登录后才能查看详情和跳转链接，可以到「我的」里登录。",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "去登录", style: .default) { [weak self] _ in
+            self?.tabBarController?.selectedIndex = 2
+        })
+        present(alert, animated: true)
+    }
+
     private func isInternal(_ url: URL) -> Bool {
         guard let host = url.host?.lowercased() else { return false }
         return host == "clwnb666.xyz" || host.hasSuffix(".clwnb666.xyz")
@@ -207,6 +253,23 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         let scheme = url.scheme?.lowercased() ?? ""
         if isWeb(url) {
             if isInternal(url) {
+                let isLoginSheet = startURLString.contains("login=1")
+                if !isLoginSheet,
+                   navigationAction.targetFrame?.isMainFrame == true,
+                   url.path.lowercased().hasSuffix("/app.html"),
+                   !AppSession.shared.signedIn {
+                    authStored(webView) { [weak self] signed in
+                        DispatchQueue.main.async {
+                            if signed {
+                                decisionHandler(.allow)
+                            } else {
+                                decisionHandler(.cancel)
+                                self?.presentLoginPrompt()
+                            }
+                        }
+                    }
+                    return
+                }
                 decisionHandler(.allow)
             } else {
                 UIApplication.shared.open(url, options: [:], completionHandler: nil)
@@ -236,5 +299,29 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             }
         }
         return nil
+    }
+}
+
+extension WebViewController: WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "clw",
+              let body = message.body as? [String: Any],
+              let type = body["type"] as? String,
+              type == "needLogin" else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.presentLoginPrompt()
+        }
+    }
+}
+
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    private weak var delegate: WKScriptMessageHandler?
+
+    init(_ delegate: WKScriptMessageHandler) {
+        self.delegate = delegate
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        delegate?.userContentController(userContentController, didReceive: message)
     }
 }
