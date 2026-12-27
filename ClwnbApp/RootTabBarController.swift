@@ -18,15 +18,23 @@ final class RootTabBarController: UITabBarController, UITabBarControllerDelegate
         delegate = self
         view.backgroundColor = .systemBackground
 
-        let home = WebViewController(urlString: "https://clwnb666.xyz/")
-        home.tabBarItem = UITabBarItem(
+        let home = WebViewController(urlString: "https://clwnb666.xyz/", mode: .home)
+        home.title = "首页"
+        home.navigationItem.largeTitleDisplayMode = .always
+        let homeNav = UINavigationController(rootViewController: home)
+        homeNav.navigationBar.prefersLargeTitles = true
+        homeNav.tabBarItem = UITabBarItem(
             title: "首页",
             image: UIImage(systemName: "house.fill"),
             selectedImage: UIImage(systemName: "house.fill")
         )
 
-        let ai = WebViewController(urlString: "https://clwnb666.xyz/ai.html")
-        ai.tabBarItem = UITabBarItem(
+        let ai = WebViewController(urlString: "https://clwnb666.xyz/ai.html", mode: .ai)
+        ai.title = "AI 榜"
+        ai.navigationItem.largeTitleDisplayMode = .always
+        let aiNav = UINavigationController(rootViewController: ai)
+        aiNav.navigationBar.prefersLargeTitles = true
+        aiNav.tabBarItem = UITabBarItem(
             title: "AI 榜",
             image: UIImage(systemName: "sparkles"),
             selectedImage: UIImage(systemName: "sparkles")
@@ -39,7 +47,7 @@ final class RootTabBarController: UITabBarController, UITabBarControllerDelegate
             selectedImage: UIImage(systemName: "person.crop.circle.fill")
         )
 
-        setViewControllers([home, ai, me], animated: false)
+        setViewControllers([homeNav, aiNav, me], animated: false)
         homeVC = home
         aiVC = ai
 
@@ -118,7 +126,8 @@ final class RootTabBarController: UITabBarController, UITabBarControllerDelegate
 
     func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
         if tabBarController.selectedViewController === viewController,
-           let web = viewController as? WebViewController {
+           let nav = viewController as? UINavigationController,
+           let web = nav.viewControllers.first as? WebViewController {
             web.handleReselect()
         }
         return true
