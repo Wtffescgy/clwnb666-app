@@ -3,13 +3,29 @@ import WebKit
 
 final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let startURLString: String
-    private var webView: WKWebView!
-    private let loadingOverlay = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+    private(set) var webView: WKWebView!
+    private let loadingOverlay = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let loadingLabel = UILabel()
     private let errorLabel = UILabel()
 
-    private let background = UIColor(red: 8.0 / 255.0, green: 12.0 / 255.0, blue: 24.0 / 255.0, alpha: 1.0)
+    private static let injectionJS = """
+    (function () {
+      if (document.getElementById('clw-app-shell-style')) { return; }
+      var style = document.createElement('style');
+      style.id = 'clw-app-shell-style';
+      style.textContent = '.drawer-profile, .acct-row, .drawer-admin { display: none !important; } ' +
+        '.orbs { display: none !important; } ' +
+        '@media (prefers-color-scheme: dark) { html, body { background: #000 !important; background-image: none !important; } } ' +
+        '@media (prefers-color-scheme: light) { html, body { background: #fff !important; background-image: none !important; } }';
+      (document.head || document.documentElement).appendChild(style);
+
+      var p = location.pathname;
+      if (p.endsWith('/ai.html') || p.endsWith('/profile.html')) {
+        document.querySelectorAll('.topbar').forEach(function (el) { el.style.display = 'none'; });
+      }
+    })();
+    """
 
     init(urlString: String) {
         self.startURLString = urlString
@@ -20,19 +36,22 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = background
+        view.backgroundColor = .systemBackground
 
         let config = WKWebViewConfiguration()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.allowsInlineMediaPlayback = true
+        config.userContentController.addUserScript(
+            WKUserScript(source: Self.injectionJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        )
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         webView.isOpaque = false
-        webView.backgroundColor = background
-        webView.scrollView.backgroundColor = background
+        webView.backgroundColor = .systemBackground
+        webView.scrollView.backgroundColor = .systemBackground
         webView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(webView)
         NSLayoutConstraint.activate([
@@ -44,7 +63,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         self.webView = webView
 
         let refresh = UIRefreshControl()
-        refresh.tintColor = .white
+        refresh.tintColor = .label
         refresh.addTarget(self, action: #selector(refreshPulled), for: .valueChanged)
         webView.scrollView.refreshControl = refresh
 
@@ -64,13 +83,13 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         view.addSubview(loadingOverlay)
 
         spinner.translatesAutoresizingMaskIntoConstraints = false
-        spinner.color = .white
+        spinner.color = .label
         spinner.startAnimating()
         loadingOverlay.contentView.addSubview(spinner)
 
         loadingLabel.translatesAutoresizingMaskIntoConstraints = false
         loadingLabel.text = "正在打开 陈LWの小站…"
-        loadingLabel.textColor = UIColor.white.withAlphaComponent(0.85)
+        loadingLabel.textColor = .secondaryLabel
         loadingLabel.font = .systemFont(ofSize: 13, weight: .medium)
         loadingLabel.textAlignment = .center
         loadingOverlay.contentView.addSubview(loadingLabel)
@@ -92,7 +111,7 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         errorLabel.translatesAutoresizingMaskIntoConstraints = false
         errorLabel.isHidden = true
         errorLabel.text = "打不开，检查一下网络后再下拉刷新"
-        errorLabel.textColor = UIColor.white.withAlphaComponent(0.75)
+        errorLabel.textColor = .secondaryLabel
         errorLabel.font = .systemFont(ofSize: 14, weight: .medium)
         errorLabel.textAlignment = .center
         errorLabel.numberOfLines = 0
@@ -103,6 +122,17 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             errorLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24),
             errorLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24)
         ])
+    }
+
+    func resetToRoot() {
+        loadViewIfNeeded()
+        guard let url = URL(string: startURLString) else { return }
+        errorLabel.isHidden = true
+        loadingOverlay.isHidden = false
+        loadingOverlay.alpha = 1
+        spinner.startAnimating()
+        webView.stopLoading()
+        webView.load(URLRequest(url: url))
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
