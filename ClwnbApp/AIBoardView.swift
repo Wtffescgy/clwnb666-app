@@ -39,6 +39,22 @@ struct AIPick: Codable, Identifiable {
     var id: String { title }
 }
 
+struct AICompany: Codable, Identifiable {
+    let name: String
+    let org: String
+    let cn: Bool
+    let url: String
+    let icon: String
+    let logo: String?
+    let mainModel: String
+    let bestModel: String
+    let desc: String
+    let fit: String
+    let cheap: String
+    let rich: String
+    var id: String { name }
+}
+
 struct AISource: Codable, Identifiable {
     let label: String
     let url: String
@@ -51,6 +67,7 @@ struct AIData: Codable {
     let summaryTitle: String
     let summary: String
     let ranking: [AIRankingItem]
+    let companies: [AICompany]?
     let leaders: [AILeader]
     let picks: [AIPick]
     let note: String
@@ -126,10 +143,17 @@ private func tierColor(_ tier: String) -> Color {
 
 private struct AIIconView: View {
     let icon: String
+    var logo: String? = nil
     let size: CGFloat
+
+    private var imageURL: URL? {
+        if let logo = logo, !logo.isEmpty, let url = URL(string: logo) { return url }
+        return URL(string: "https://clwnb666.xyz/ai-icons/png/\(icon).png")
+    }
+
     var body: some View {
         Group {
-            if let url = URL(string: "https://clwnb666.xyz/ai-icons/png/\(icon).png") {
+            if let url = imageURL {
                 AsyncImage(url: url) { image in
                     image.resizable().scaledToFit()
                 } placeholder: {
@@ -160,6 +184,7 @@ struct AIBoardView: View {
                     if let data = store.data {
                         summarySection(data)
                         rankingSection(data)
+                        companiesSection(data)
                         leadersSection(data)
                         picksSection(data)
                         sourcesSection(data)
@@ -245,6 +270,50 @@ struct AIBoardView: View {
                     }
                 }
                 .padding(.vertical, 2)
+            }
+        }
+    }
+
+    @ViewBuilder private func companiesSection(_ data: AIData) -> some View {
+        if let companies = data.companies, !companies.isEmpty {
+            Section(header: Text("30 个常用 AI · 官网与选型").font(.footnote).textCase(nil)) {
+                ForEach(companies) { c in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .top, spacing: 10) {
+                            AIIconView(icon: c.icon, logo: c.logo, size: 42)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(c.name).font(.headline)
+                                    AIBadge(text: c.cn ? "国产" : "海外", color: c.cn ? .orange : .secondary)
+                                }
+                                Text(c.org).font(.caption).foregroundColor(.secondary)
+                            }
+                            Spacer(minLength: 4)
+                            if let url = URL(string: c.url) {
+                                Link(destination: url) {
+                                    Text("官网")
+                                        .font(.caption.weight(.semibold))
+                                }
+                            }
+                        }
+                        Text("主推 \(c.mainModel) · 最强 \(c.bestModel)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Text(c.desc)
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                        Text("适合：\(c.fit)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Text("省钱：\(c.cheap)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        Text("不差钱：\(c.rich)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                }
             }
         }
     }
