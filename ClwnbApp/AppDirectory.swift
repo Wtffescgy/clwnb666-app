@@ -40,6 +40,9 @@ enum AppCategoryOptions {
 }
 
 func plainText(_ html: String) -> String {
+    if !html.contains("<") && !html.contains("&") {
+        return html.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     var s = html.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
     let entities = [
         "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&nbsp;": " ",
@@ -64,6 +67,10 @@ struct AppRecord: Identifiable, Hashable {
     let tutorial: String
     let platform: String?
     let updated: String?
+    let plainDesc: String
+    let plainUsage: String
+    let plainTutorial: String
+    let searchText: String
 
     init?(row: [String: Any]) {
         func intValue(_ value: Any?) -> Int? {
@@ -88,6 +95,16 @@ struct AppRecord: Identifiable, Hashable {
         self.tutorial = row["tutorial"] as? String ?? ""
         self.platform = row["p"] as? String
         self.updated = row["up"] as? String
+        let pd = plainText(self.desc)
+        let pu = plainText(self.usage)
+        let pt = plainText(self.tutorial)
+        self.plainDesc = pd
+        self.plainUsage = pu
+        self.plainTutorial = pt
+        self.searchText = [
+            name, pd, pu, pt, self.platform ?? "",
+            self.type ?? "", self.categoryLabel, self.repo ?? "", self.urlString ?? ""
+        ].joined(separator: " ").lowercased()
     }
 
     var iconURL: URL? {
@@ -136,11 +153,7 @@ struct AppRecord: Identifiable, Hashable {
     func matches(_ rawQuery: String) -> Bool {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if query.isEmpty { return true }
-        let hay = [
-            name, plainText(desc), plainText(usage), plainText(tutorial), platform ?? "",
-            type ?? "", categoryLabel, repo ?? "", urlString ?? ""
-        ].joined(separator: " ").lowercased()
-        return query.split(whereSeparator: { $0 == " " }).allSatisfy { hay.contains(String($0)) }
+        return query.split(whereSeparator: { $0 == " " }).allSatisfy { searchText.contains(String($0)) }
     }
 }
 
@@ -174,17 +187,15 @@ final class AppCatalog: ObservableObject {
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
                 throw NSError(domain: "clwnb666", code: 1, userInfo: [NSLocalizedDescriptionKey: "服务器返回错误"])
             }
-            let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
-            let parsed = rows.compactMap { AppRecord(row: $0) }.sorted { a, b in
-                let ag = a.repo != nil ? 1 : 0
-                let bg = b.repo != nil ? 1 : 0
-                if ag != bg { return ag > bg }
-                if ag == 1 { return (a.stars ?? 0) > (b.stars ?? 0) }
-                return (a.heat ?? 0) > (b.heat ?? 0)
-            }
+            let parsed = await Task.detached(priority: .userInitiated) {
+                AppCatalog.parse(data)
+            }.value
             if !parsed.isEmpty {
                 apps = parsed
-                try? data.write(to: cacheURL, options: .atomic)
+                let cacheTarget = cacheURL
+                Task.detached(priority: .utility) {
+                    try? data.write(to: cacheTarget, options: .atomic)
+                }
             }
         } catch {
             if apps.isEmpty {
@@ -194,17 +205,20 @@ final class AppCatalog: ObservableObject {
         loading = false
     }
 
-    private func loadCache() {
-        guard let data = try? Data(contentsOf: cacheURL),
-              let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
-        let parsed = rows.compactMap { AppRecord(row: $0) }.sorted { a, b in
+    nonisolated static func parse(_ data: Data) -> [AppRecord] {
+        guard let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return rows.compactMap { AppRecord(row: $0) }.sorted { a, b in
             let ag = a.repo != nil ? 1 : 0
             let bg = b.repo != nil ? 1 : 0
             if ag != bg { return ag > bg }
             if ag == 1 { return (a.stars ?? 0) > (b.stars ?? 0) }
             return (a.heat ?? 0) > (b.heat ?? 0)
         }
-        apps = parsed
+    }
+
+    private func loadCache() {
+        guard let data = try? Data(contentsOf: cacheURL) else { return }
+        apps = Self.parse(data)
     }
 }
 
