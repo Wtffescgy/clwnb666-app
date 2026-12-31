@@ -9,11 +9,7 @@ struct AppIconView: View {
     var body: some View {
         Group {
             if let url = url {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    placeholder
-                }
+                CachedImage(url: url, contentMode: .fill) { placeholder }
             } else {
                 placeholder
             }
@@ -50,8 +46,9 @@ struct AppRowView: View {
                     Spacer(minLength: 4)
                     if let stars = app.starsText {
                         Text(stars)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                            .font(.caption.weight(.medium))
+                            .foregroundColor(.orange.opacity(0.95))
+                            .monospacedDigit()
                     }
                 }
                 HStack(spacing: 6) {
@@ -69,16 +66,14 @@ struct AppRowView: View {
                             .lineLimit(1)
                     }
                 }
-                let desc = plainText(app.desc)
-                if !desc.isEmpty {
-                    Text(desc)
+                if !app.plainDesc.isEmpty {
+                    Text(app.plainDesc)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                         .lineLimit(2)
                 }
-                let use = plainText(app.usage)
-                if !use.isEmpty {
-                    Text(use)
+                if !app.plainUsage.isEmpty {
+                    Text(app.plainUsage)
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .lineLimit(1)
@@ -97,6 +92,8 @@ struct HomeView: View {
     @StateObject private var session = AppSession.shared
 
     @State private var query = ""
+    @State private var searchText = ""
+    @State private var searchTask: Task<Void, Never>?
     @State private var filterMode = "cat"
     @State private var filterKey = "all"
     @State private var showLoginAlert = false
@@ -108,7 +105,10 @@ struct HomeView: View {
                     if showIntro {
                         Section {
                             intro
-                                .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                                .padding(14)
+                                .background(Color(uiColor: .secondarySystemBackground))
+                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 12, trailing: 16))
                                 .listRowSeparator(.hidden)
                                 .id("top")
                         }
@@ -132,8 +132,32 @@ struct HomeView: View {
                             }
                             .padding(.vertical, 6)
                         }
+                    } else if catalog.apps.isEmpty {
+                        Section {
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text("正在加载应用…").foregroundColor(.secondary)
+                            }
+                            .padding(.vertical, 8)
+                        }
+                    } else if filteredApps.isEmpty {
+                        Section {
+                            VStack(spacing: 8) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.title2)
+                                    .foregroundColor(.secondary)
+                                Text("没有找到相关 App").font(.headline)
+                                Text("换个更短的关键词，或者到「我的」里切换分类。")
+                                    .font(.footnote)
+                                    .foregroundColor(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 36)
+                            .listRowSeparator(.hidden)
+                        }
                     } else {
-                        Section(header: Text(sectionTitle).font(.footnote).textCase(nil)) {
+                        Section(header: Text(sectionTitle).font(.footnote).textCase(nil).id("sectionTop")) {
                             ForEach(filteredApps) { app in
                                 if session.signedIn {
                                     NavigationLink(destination: AppDetailView(preloaded: app)) {
@@ -173,9 +197,12 @@ struct HomeView: View {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .appReselectTab)) { note in
                     if (note.object as? Int) == 0 {
-                        withAnimation { proxy.scrollTo("top", anchor: .top) }
+                        withAnimation {
+                            proxy.scrollTo(showIntro ? "top" : "sectionTop", anchor: .top)
+                        }
                     }
                 }
+                .modifier(ScrollDismissKeyboardModifier())
             }
         }
         .navigationViewStyle(.stack)
@@ -183,10 +210,20 @@ struct HomeView: View {
             catalog.start()
             settings.start()
         }
+        .onChange(of: query) { value in
+            searchTask?.cancel()
+            let next = value
+            searchTask = Task {
+                try? await Task.sleep(nanoseconds: 110_000_000)
+                if Task.isCancelled { return }
+                await MainActor.run { searchText = next }
+            }
+        }
+        .onDisappear { searchTask?.cancel() }
     }
 
     private var showIntro: Bool {
-        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filterMode == "cat" && filterKey == "all"
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filterMode == "cat" && filterKey == "all"
     }
 
     private var intro: some View {
@@ -220,7 +257,7 @@ struct HomeView: View {
         } else {
             base = AppCategoryOptions.linkLabel(filterKey)
         }
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if q.isEmpty {
             return "\(base) · \(filteredApps.count) 个"
         }
@@ -235,7 +272,7 @@ struct HomeView: View {
             } else {
                 modeOK = filterKey == "all" || app.linkType == filterKey
             }
-            return modeOK && app.matches(query)
+            return modeOK && app.matches(searchText)
         }
     }
 
@@ -277,5 +314,16 @@ struct HomeView: View {
         filterMode = mode
         filterKey = key
         UISelectionFeedbackGenerator().selectionChanged()
+    }
+}
+
+
+private struct ScrollDismissKeyboardModifier: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 16.0, *) {
+            content.scrollDismissesKeyboard(.immediately)
+        } else {
+            content
+        }
     }
 }
