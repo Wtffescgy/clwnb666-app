@@ -109,9 +109,16 @@ final class AIStore: ObservableObject {
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
                 throw NSError(domain: "clwnb666", code: 1, userInfo: [NSLocalizedDescriptionKey: "服务器返回错误"])
             }
-            let parsed = try JSONDecoder().decode(AIData.self, from: raw)
-            data = parsed
-            try? raw.write(to: cacheURL, options: .atomic)
+            let parsed = await Task.detached(priority: .userInitiated) {
+                try? JSONDecoder().decode(AIData.self, from: raw)
+            }.value
+            if let parsed = parsed {
+                data = parsed
+                let target = cacheURL
+                Task.detached(priority: .utility) { try? raw.write(to: target, options: .atomic) }
+            } else if data == nil {
+                errorText = "榜单加载失败，请检查网络后重试"
+            }
         } catch {
             if data == nil { errorText = "榜单加载失败，请检查网络后重试" }
         }
@@ -152,16 +159,8 @@ private struct AIIconView: View {
     }
 
     var body: some View {
-        Group {
-            if let url = imageURL {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFit()
-                } placeholder: {
-                    Color(uiColor: .secondarySystemBackground)
-                }
-            } else {
-                Color(uiColor: .secondarySystemBackground)
-            }
+        CachedImage(url: imageURL, contentMode: .fit) {
+            Color(uiColor: .secondarySystemBackground)
         }
         .padding(size * 0.16)
         .frame(width: size, height: size)
