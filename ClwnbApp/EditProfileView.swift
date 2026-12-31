@@ -108,13 +108,9 @@ struct EditProfileView: View {
                 .frame(width: 68, height: 68)
                 .clipShape(Circle())
         } else if let url = profile.avatarURL {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                avatarFallback
-            }
-            .frame(width: 68, height: 68)
-            .clipShape(Circle())
+            CachedImage(url: url, contentMode: .fill) { avatarFallback }
+                .frame(width: 68, height: 68)
+                .clipShape(Circle())
         } else {
             avatarFallback
         }
