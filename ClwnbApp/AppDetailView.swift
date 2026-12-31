@@ -126,17 +126,14 @@ struct AppDetailView: View {
             }
         }
 
-        let desc = plainText(app.desc)
-        if !desc.isEmpty {
-            sectionCard("介绍", desc)
+        if !app.plainDesc.isEmpty {
+            sectionCard("介绍", app.plainDesc)
         }
-        let usage = plainText(app.usage)
-        if !usage.isEmpty {
-            sectionCard("用法 / 说明", usage)
+        if !app.plainUsage.isEmpty {
+            sectionCard("用法 / 说明", app.plainUsage)
         }
-        let tutorial = plainText(app.tutorial)
-        if !tutorial.isEmpty {
-            sectionCard("教程", tutorial)
+        if !app.plainTutorial.isEmpty {
+            sectionCard("教程", app.plainTutorial)
         }
         if let updated = app.updated, !updated.isEmpty {
             Text("更新于 \(updated)")
@@ -210,7 +207,7 @@ struct AppDetailView: View {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return nil }
             let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
-            return rows.compactMap(AppRecord.init(row:)).first
+            return rows.compactMap { AppRecord(row: $0) }.first
         } catch {
             return nil
         }
