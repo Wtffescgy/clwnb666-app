@@ -103,7 +103,7 @@ struct AppRecord: Identifiable, Hashable {
         self.plainTutorial = pt
         self.searchText = [
             name, pd, pu, pt, self.platform ?? "",
-            self.type ?? "", self.categoryLabel, self.repo ?? "", self.urlString ?? ""
+            self.type ?? "", AppCategoryOptions.label(self.category), self.repo ?? "", self.urlString ?? ""
         ].joined(separator: " ").lowercased()
     }
 
