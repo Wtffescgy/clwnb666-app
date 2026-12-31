@@ -64,13 +64,7 @@ struct FavoritesView: View {
     @ViewBuilder private func iconView(_ src: String?) -> some View {
         if let src = src,
            let url = URL(string: src.hasPrefix("http") ? src : "https://clwnb666.xyz/icons/" + src) {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                Image(systemName: "square.fill").foregroundColor(.secondary)
-            }
-            .frame(width: 42, height: 42)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            AppIconView(url: url, size: 42, corner: 10)
         } else {
             Image(systemName: "square.fill")
                 .frame(width: 42, height: 42)
