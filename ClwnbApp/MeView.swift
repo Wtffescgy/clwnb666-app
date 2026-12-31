@@ -170,13 +170,9 @@ struct MeView: View {
 
     @ViewBuilder private var avatar: some View {
         if let url = profile.avatarURL {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                avatarFallback
-            }
-            .frame(width: 56, height: 56)
-            .clipShape(Circle())
+            CachedImage(url: url, contentMode: .fill) { avatarFallback }
+                .frame(width: 56, height: 56)
+                .clipShape(Circle())
         } else {
             avatarFallback
         }
